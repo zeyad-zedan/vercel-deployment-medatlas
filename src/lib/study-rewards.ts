@@ -1,5 +1,5 @@
 export const dailyGoalTargets = [5, 10, 20] as const;
-export const tournamentsEnabled = false;
+export const tournamentsEnabled = true;
 export type DailyGoalTarget = (typeof dailyGoalTargets)[number];
 
 export interface DailyGoal {
@@ -16,7 +16,14 @@ export interface Tournament {
   title: string;
   startsAt: string;
   endsAt: string;
-  status: 'upcoming' | 'active' | 'completed';
+  cancelledAt: string | null;
+  status: 'upcoming' | 'active' | 'completed' | 'cancelled';
+}
+
+export interface TournamentInput {
+  title: string;
+  startsAt: string;
+  endsAt: string;
 }
 
 export interface TournamentRank {

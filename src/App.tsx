@@ -134,7 +134,7 @@ function updateBrowserUrl(tab: string, session: any | null, replace = false, pri
   } else if (tab && tab !== 'dashboard') {
     targetUrl = `/${tab}`;
     const capitalized = tab === 'progress' ? 'Dashboard' : tab.charAt(0).toUpperCase() + tab.slice(1);
-    targetTitle = `${capitalized} · MedAtlas MCQ`;
+    targetTitle = `${tab === 'practical-mocks' ? 'Mock Exams' : capitalized} · MedAtlas MCQ`;
   }
 
   document.title = targetTitle;
@@ -540,7 +540,7 @@ export default function App() {
     { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
     { id: 'lectures', label: 'Lectures', icon: BookOpen },
     { id: 'practical', label: 'Practical', icon: GraduationCap },
-    { id: 'practical-mocks', label: 'Practical Mock Exams', icon: ClipboardCheck },
+    { id: 'practical-mocks', label: 'Mock Exams', icon: ClipboardCheck },
     { id: 'practice', label: 'Practice quizzes', icon: SlidersHorizontal },
     { id: 'progress', label: 'Dashboard', icon: History },
     ...(tournamentsEnabled ? [{ id: 'tournaments', label: 'Tournaments', icon: Trophy }] : []),
@@ -805,7 +805,7 @@ export default function App() {
                 </WorkspacePageBoundary>
               )}
 
-              {activeTab === 'practical-mocks' && <WorkspacePageBoundary key="practical-mocks" pageName="Practical Mock Exams">
+              {activeTab === 'practical-mocks' && <WorkspacePageBoundary key="practical-mocks" pageName="Mock Exams">
                 <PracticalMockView key={user.uid} isAdmin={user.role === 'admin'} />
               </WorkspacePageBoundary>}
 
