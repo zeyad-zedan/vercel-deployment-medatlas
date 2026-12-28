@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { resolve } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
@@ -7,8 +8,16 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
-const connectionUrl = (env: NodeJS.ProcessEnv) =>
-  env.DATABASE_URL?.trim() || env.POSTGRES_URL?.trim();
+const connectionUrl = (env: NodeJS.ProcessEnv) => {
+  if (env.DATABASE_URL?.trim()) return env.DATABASE_URL.trim();
+  if (!env.POSTGRES_URL?.trim()) return undefined;
+  const url = new URL(env.POSTGRES_URL);
+  if (url.hostname.endsWith('.pooler.supabase.com') || url.hostname.endsWith('.supabase.co')) {
+    url.searchParams.set('sslmode', 'verify-full');
+    url.searchParams.set('sslrootcert', resolve('assets/supabase-prod-ca.crt'));
+  }
+  return url.toString();
+};
 
 export const isDatabaseConfigured = (
   env: NodeJS.ProcessEnv = process.env
