@@ -7,10 +7,13 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
+const connectionUrl = (env: NodeJS.ProcessEnv) =>
+  env.DATABASE_URL?.trim() || env.POSTGRES_URL?.trim();
+
 export const isDatabaseConfigured = (
   env: NodeJS.ProcessEnv = process.env
 ): boolean => {
-  if (typeof env.DATABASE_URL === 'string' && env.DATABASE_URL.trim().length > 0) {
+  if (connectionUrl(env)) {
     return true;
   }
   return Boolean(
@@ -23,17 +26,17 @@ export const isDatabaseConfigured = (
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    const isCloudDb =
-      Boolean(process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost') && !process.env.DATABASE_URL.includes('127.0.0.1'));
+    const url = connectionUrl(process.env);
+    const isCloudDb = url && !url.includes('localhost') && !url.includes('127.0.0.1');
 
     const parsedPoolMax = Number(process.env.PG_POOL_MAX);
     const maxConnections = Number.isFinite(parsedPoolMax) && parsedPoolMax > 0
       ? Math.max(3, Math.min(20, Math.floor(parsedPoolMax)))
       : 6;
 
-    const poolConfig = process.env.DATABASE_URL
+    const poolConfig = url
       ? {
-          connectionString: process.env.DATABASE_URL,
+          connectionString: url,
           max: maxConnections,
           idleTimeoutMillis: 10000,
           connectionTimeoutMillis: 10000,
