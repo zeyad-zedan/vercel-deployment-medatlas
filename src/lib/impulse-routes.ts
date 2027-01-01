@@ -54,6 +54,20 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
   res.set('Cache-Control','no-store');
   required(Date.now()<Date.parse('2027-01-02T00:03:00+02:00') &&
     hash(req.get('X-Grading-Monitor')||'')==='105e8751ca5f08a06a3021f190be1ca2a5b529676a67199c1b449dd3bbc28b93');
+  if(req.body?.action==='stats'){
+    const {rows}=await pool.query(`WITH submitted AS (
+      SELECT a.id,a.updated_at FROM impulse.attempts a JOIN impulse.quizzes q ON q.id=a.quiz_id
+      WHERE q.slug=$1 AND a.completed AND a.updated_at<'2027-01-02 00:00:00+02'::timestamptz
+    ), written AS (
+      SELECT s.updated_at,ans.result FROM submitted s JOIN impulse.answers ans ON ans.attempt_id=s.id
+      JOIN impulse.questions q ON q.id=ans.question_id
+      WHERE q.definition->>'type'='short_answer' AND jsonb_typeof(ans.answer)='string' AND btrim(ans.answer#>>'{}')<>''
+    ) SELECT to_char(now() at time zone 'Africa/Cairo','HH24:MI:SS') AS cairo,
+       (SELECT count(*) FROM submitted)::int AS submitted,count(*)::int AS written,
+       count(result)::int AS graded,count(*) FILTER(WHERE result IS NULL AND updated_at<now()-interval '30 seconds')::int AS overdue
+       FROM written`,[mdtFinalSlug]);
+    return res.json(rows[0]);
+  }
   const lease=randomUUID();
   const rows=(await pool.query(`WITH eligible AS (
     SELECT ans.attempt_id, ans.question_id, a.quiz_id, q.definition
