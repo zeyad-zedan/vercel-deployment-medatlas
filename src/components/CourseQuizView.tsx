@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {McqSessionPlayer} from './McqSessionPlayer.tsx';
 import {courseRequest,createCourseSession} from '../lib/course-session.ts';
 
-import {isMdtSharePath,mdtFinalSlug} from '../lib/course-quiz-route.ts';
+import {mdtFinalSlug} from '../lib/course-quiz-route.ts';
 
 const button='inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed';
 type Controller=ReturnType<typeof createCourseSession>;
@@ -19,7 +19,7 @@ export default function CourseQuizView({slug,onSignIn,guestAccess=false}:{slug:s
     }else setError(error.message||'Please try again. Your saved answers are safe.');
   };
   const open=async()=>{
-    if (isMdtSharePath(slug) || slug === mdtFinalSlug) await courseRequest(slug,'/unlock',{});
+    if (slug === mdtFinalSlug) await courseRequest(slug,'/unlock',{});
     const data=await courseRequest(slug,'/session');
     if(alive.current){setController(createCourseSession(slug,data,failure));setPhase('ready');setError('');}
   };
