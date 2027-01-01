@@ -302,6 +302,30 @@ const StudySessionPlayer: React.FC<McqSessionPlayerProps> = ({
 
   const isCompleted = session.status === 'completed'||Boolean(session.reviewOnly);
   const isExamMode = session.mode === 'exam' || Boolean(session.privateQuiz && session.gradeOnSubmit);
+  useEffect(() => {
+    if (!session.autoGradeEssays || session.status !== 'completed' || !session.quizScore?.pendingGradingCount || !service.gradeAllPendingShortAnswers) return;
+    let active = true;
+    let retry: ReturnType<typeof setTimeout>;
+    async function grade() {
+      if (!active) return;
+      setGradingPendingAll(true);
+      try {
+        const result = await service.gradeAllPendingShortAnswers!();
+        if (active && result?.session) setSession(result.session);
+        if (active && result?.remaining) retry = setTimeout(grade, 5000);
+      } catch (error) {
+        if (active) {
+          setErrorMsg((error as Error).message);
+          retry = setTimeout(grade, 30000);
+        }
+      } finally {
+        if (active) setGradingPendingAll(false);
+      }
+    }
+    void grade();
+    return () => { active = false; clearTimeout(retry); };
+  }, [session.autoGradeEssays, session.status, session.quizScore?.pendingGradingCount, service]);
+
   const questions = session.questions || [];
   const currentQ = questions[currentIndex] || null;
 

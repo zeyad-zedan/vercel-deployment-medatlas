@@ -1,3 +1,4 @@
+import { mdtFinalSlug } from './course-quiz-route.ts';
 import {getAuthToken} from './api.ts';
 import type {SessionPlayerApi} from './session-player-api.tsx';
 
@@ -51,7 +52,7 @@ export function createCourseSession(slug:string,initial:CourseSession,onFailure:
     const answered=data.states.filter(s=>s.answered),graded=data.states.filter(s=>s.score!==null);
     const earned=graded.reduce((sum,s)=>sum+Number(s.score),0),maximum=data.states.reduce((sum,s)=>sum+Number(s.max_marks),0);
     const short=data.states.filter(s=>s.type==='short_answer');
-    return {id:sessionId,title:data.title,privateQuiz:true,gradeOnSubmit:Boolean(data.gradeOnSubmit),mode:'study',status:data.completed?'completed':'in_progress',
+    return {id:sessionId,title:data.title,autoGradeEssays:slug===mdtFinalSlug,privateQuiz:true,gradeOnSubmit:Boolean(data.gradeOnSubmit),mode:'study',status:data.completed?'completed':'in_progress',
       totalQuestions:data.total,resumeIndex:position,elapsedSeconds:0,
       correctCount:graded.filter(s=>Number(s.score)===Number(s.max_marks)).length,
       incorrectCount:graded.filter(s=>Number(s.score)<Number(s.max_marks)).length,unansweredCount:data.total-answered.length,

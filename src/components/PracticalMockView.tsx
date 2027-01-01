@@ -1,3 +1,5 @@
+import { mdtFinalSlug, mdtFinalOpensAt } from '../lib/course-quiz-route.ts';
+import { courseRequest } from '../lib/course-session.ts';
 import { mockExamsPaused } from '../lib/practical-mock.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Clock3 } from 'lucide-react';
@@ -286,11 +288,38 @@ function PracticalMockRunner({ initial, onExit }: { initial: PracticalMockAttemp
 }
 
 export function PracticalMockView({ isAdmin }: { isAdmin: boolean }) {
-  if (mockExamsPaused) return <section className="max-w-4xl space-y-6">
-    <h1 className="text-2xl font-bold">Mock Exams</h1>
-    <p className="ma-dashboard-panel text-sm text-slate-600">No mock exams are available.</p>
-  </section>;
+  if (mockExamsPaused) return <MdtFinalListing />;
   return <PublishedMockExams isAdmin={isAdmin} />;
+}
+
+function MdtFinalListing() {
+  const [open, setOpen] = useState(Date.now() >= mdtFinalOpensAt);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) return;
+    const timer = window.setTimeout(() => setOpen(true), Math.max(0, mdtFinalOpensAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [open]);
+  async function enter() {
+    setStarting(true);
+    try {
+      await courseRequest(mdtFinalSlug, '/unlock', {});
+      window.location.assign('/impulse/quiz/' + mdtFinalSlug);
+    } catch (err) {
+      setError((err as Error).message);
+      setStarting(false);
+    }
+  }
+  return <section className="max-w-4xl space-y-6">
+    <h1 className="text-2xl font-bold">Mock Exams</h1>
+    {open ? <article className="ma-session-card gap-3">
+      <h2 className="text-lg font-bold">MDT-I Final Exam Model — Microbiology &amp; Parasitology</h2>
+      <p>12 essays · 48 MCQs · 60 marks</p>
+      <button className={primary} disabled={starting} onClick={enter}>{starting ? 'Opening…' : 'Open exam'}</button>
+      {error && <p role="alert">{error}</p>}
+    </article> : <p className="ma-dashboard-panel text-sm text-slate-600">No mock exams are available.</p>}
+  </section>;
 }
 
 function PublishedMockExams({ isAdmin }: { isAdmin: boolean }) {

@@ -8,7 +8,7 @@ import {createBoundedRateLimiter,normalizeClientIp,type SharedRateLimitStore} fr
 import {uploadQuestionImage,imageForClient,imageForStorage,fetchQuestionImage} from './telegram-question-images.ts';
 import {validateImpulseQuiz} from './impulse-model.ts';
 import {gradePrivateCourse,gradePrivateCourseBatch} from './private-course-grading.ts';
-import {guestCourseSlug} from './course-quiz-route.ts';
+import {guestCourseSlug, mdtFinalSlug, mdtFinalOpensAt} from './course-quiz-route.ts';
 import {gradingMessages} from './short-answer-service.ts';
 import {GradingError,gradingRetrySeconds} from './gemini-short-answer.ts';
 const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
@@ -70,6 +70,7 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
   }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
  }));
  r.use('/api/impulse/quiz/:slug',(req,res,next)=>{
+  if(req.params.slug===mdtFinalSlug && Date.now()<mdtFinalOpensAt) return res.status(404).json({error:'The exam opens at 8:55 PM Cairo time.'});
   if(req.params.slug!==guestCourseSlug||/^Bearer\s+\S/i.test(req.get('authorization')||''))return authenticate(req,res,next);
   const guest=read(cookie(req,'impulse_'+req.params.slug));
   const uid=guest?.role==='student'&&typeof guest.uid==='string'&&/^guest:[0-9a-f-]{36}$/.test(guest.uid)?guest.uid:'guest-unauthed:'+normalizeClientIp(req);
@@ -86,7 +87,7 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
  }
  r.post('/api/impulse/quiz/:slug/unlock',limit('unlock',120),wrap(async(req,res)=>{
   const quiz=(await pool.query('SELECT id,password_hash,published_version FROM impulse.quizzes WHERE slug=$1',[req.params.slug])).rows[0];required(quiz?.published_version,'Quiz not available.',404);
-  const validPassword=typeof req.body.password==='string'&&req.body.password.length<=128&&await verifyPasswordAsync(req.body.password,quiz.password_hash);
+  const validPassword=req.params.slug===mdtFinalSlug || typeof req.body.password==='string'&&req.body.password.length<=128&&await verifyPasswordAsync(req.body.password,quiz.password_hash);
   if(!validPassword){
    if(!(await consumeUnlockFailure(req,res)))return;
    required(false,'Incorrect quiz password.',401);
@@ -105,12 +106,12 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
   const includeStates=req.query.offset===undefined||req.query.states==='1';
   const states=includeStates?(await pool.query(`SELECT q.id,q.position,q.definition->>'type' AS type,a.answer IS NOT NULL AS answered,
    CASE WHEN q.definition->>'type'='mcq' THEN a.answer END AS choice,a.result->'score' AS score,
-   COALESCE((a.result->>'maxScore')::numeric,(SELECT sum((p->>'marks')::int) FROM jsonb_array_elements(q.definition->'rubric') p),1) AS max_marks
+   COALESCE((a.result->>'maxScore')::numeric,(SELECT sum((p->>'marks')::int) FROM jsonb_array_elements(q.definition->'rubric') p),(q.definition->>'marks')::numeric,1) AS max_marks
    FROM impulse.questions q LEFT JOIN impulse.answers a ON a.question_id=q.id AND a.attempt_id=$2
    WHERE q.version_id=$1 ORDER BY q.position`,[a.version_id,a.id])).rows:[];
   const count=includeStates?states.length:(await pool.query('SELECT count(*)::int AS total FROM impulse.questions WHERE version_id=$1',[a.version_id])).rows[0].total;
   const offset=req.query.offset===undefined?Math.floor(a.current_position/6)*6:Number(req.query.offset);required(Number.isInteger(offset)&&offset>=0&&offset<count,'Invalid question page.',400);
-  const rows=(await pool.query(`SELECT q.id,q.position,q.definition-'correct'-'rubric'-'model_answer'-'explanation'-'image' AS question,q.definition ? 'image' AS has_image,COALESCE((a.result->>'maxScore')::numeric,(SELECT sum((p->>'marks')::int) FROM jsonb_array_elements(q.definition->'rubric') p),1) AS max_marks,a.answer,
+  const rows=(await pool.query(`SELECT q.id,q.position,q.definition-'correct'-'rubric'-'model_answer'-'explanation'-'image' AS question,q.definition ? 'image' AS has_image,COALESCE((a.result->>'maxScore')::numeric,(SELECT sum((p->>'marks')::int) FROM jsonb_array_elements(q.definition->'rubric') p),(q.definition->>'marks')::numeric,1) AS max_marks,a.answer,
    CASE WHEN a.result IS NOT NULL AND q.definition->>'type'='mcq' THEN a.result||jsonb_build_object('correctOption',q.definition->'correct') ELSE a.result END AS result,
    CASE WHEN q.definition->>'type'='mcq' THEN jsonb_build_object('correctOption',q.definition->'correct','feedback',q.definition->>'explanation') END AS study_feedback,
    COALESCE(a.result->>'_modelAnswer',q.definition->>'model_answer') AS model_answer,
@@ -217,7 +218,7 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
   }
   res.json({graded:totalGraded,remaining});
  }));
- r.post('/api/impulse/quiz/:slug/submit',wrap(async(req,res)=>{const a=await access(req),client=await pool.connect();try{await client.query('BEGIN');await client.query('SELECT id FROM impulse.attempts WHERE id=$1 FOR UPDATE',[a.id]);if(a.grade_on_submit){await client.query(`UPDATE impulse.answers ans SET result=jsonb_build_object('score',CASE WHEN ans.answer=q.definition->'correct' THEN 1 ELSE 0 END,'maxScore',1,'feedback',q.definition->>'explanation','correctAnswer',q.definition->'options'->((q.definition->>'correct')::int),'correctOption',q.definition->'correct'),status='graded' FROM impulse.questions q WHERE ans.attempt_id=$1 AND ans.question_id=q.id AND q.version_id=$2 AND q.definition->>'type'='mcq' AND ans.result IS NULL`,[a.id,a.version_id]);}await client.query('UPDATE impulse.attempts SET completed=true,updated_at=now() WHERE id=$1',[a.id]);await client.query('COMMIT');res.json({ok:true});}catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}}));
+ r.post('/api/impulse/quiz/:slug/submit',wrap(async(req,res)=>{const a=await access(req),client=await pool.connect();try{await client.query('BEGIN');await client.query('SELECT id FROM impulse.attempts WHERE id=$1 FOR UPDATE',[a.id]);if(a.grade_on_submit){await client.query(`UPDATE impulse.answers ans SET result=jsonb_build_object('score',CASE WHEN ans.answer=q.definition->'correct' THEN COALESCE((q.definition->>'marks')::numeric,1) ELSE 0 END,'maxScore',COALESCE((q.definition->>'marks')::numeric,1),'feedback',q.definition->>'explanation','correctAnswer',q.definition->'options'->((q.definition->>'correct')::int),'correctOption',q.definition->'correct'),status='graded' FROM impulse.questions q WHERE ans.attempt_id=$1 AND ans.question_id=q.id AND q.version_id=$2 AND q.definition->>'type'='mcq' AND ans.result IS NULL`,[a.id,a.version_id]);}await client.query('UPDATE impulse.attempts SET completed=true,updated_at=now() WHERE id=$1',[a.id]);await client.query('COMMIT');res.json({ok:true});}catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}}));
  return r;
 }
 
