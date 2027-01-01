@@ -1,5 +1,5 @@
 import {setTimeout as sleep} from 'node:timers/promises';
-import {type ShortAnswerDefinition,validateShortAnswerGrade} from './short-answer-model.ts';
+import {type ShortAnswerDefinition,assessmentRubric,scoreAssessment} from './short-answer-model.ts';
 import {inspectGeminiRateLimit} from './gemini-provider-errors.ts';
 export class GradingError extends Error {constructor(public code:string,public delaySeconds=0,public retryAfterMs?:number){super(code);}}
 export const shortAnswerModel=()=>(process.env.GEMINI_GRADING_MODEL||'').trim().replace(/^models\//,'')||'gemini-3.5-flash-lite';
@@ -27,7 +27,7 @@ const gradeSchema = {type:'object',properties:{feedback:{type:'string'},points:{
 
 // The allowlist deliberately excludes image data, image references and URLs.
 function gradingInput(question: ShortAnswerDefinition, answer: string) {
-  return {question:question.question_text,model_answer:question.model_answer,rubric:question.rubric,student_answer:answer};
+  return {question:question.question_text,model_answer:question.model_answer,rubric:assessmentRubric(question.rubric),student_answer:answer};
 }
 
 function inputStrings(value:unknown):string[]{
@@ -127,7 +127,7 @@ async function requestGeminiGrade<T>(apiKey: string, deadline: number, input: un
 
 export function gradeWithGemini(apiKey:string,question:ShortAnswerDefinition,answer:string,deadline=performance.now()+gradingBudgetMs) {
   return requestGeminiGrade(apiKey, deadline, gradingInput(question, answer), gradeSchema, 1800,
-    gradingInstructions, value => validateShortAnswerGrade(value, question.rubric));
+    gradingInstructions, value => scoreAssessment(value, question.rubric));
 }
 
 export function gradePracticalStationsWithGemini(apiKey: string, stations: { index: number; question: ShortAnswerDefinition; answer: string }[], deadline: number) {
@@ -141,6 +141,6 @@ export function gradePracticalStationsWithGemini(apiKey: string, stations: { ind
       if (!Array.isArray(value?.grades) || value.grades.length !== stations.length) throw new Error('Incomplete station grades');
       const byIndex = new Map<number, unknown>();
       for (const item of value.grades) byIndex.set(item.index, item);
-      return stations.map(({index, question}) => ({index, grade:validateShortAnswerGrade(byIndex.get(index), question.rubric)}));
+      return stations.map(({index, question}) => ({index, grade:scoreAssessment(byIndex.get(index), question.rubric)}));
     });
 }
