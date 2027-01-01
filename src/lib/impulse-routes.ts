@@ -49,6 +49,41 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
   required(publisher(req),'Publisher access required.',401);const image=imageForStorage({id:'',alt:'',source:'/api/question-images/'+req.params.token});res.type(image.mimeType!).send(await fetchQuestionImage(image));
  }));
  r.use('/api/impulse',express.json({limit:'1mb'}));
+ // Time-limited monitor for submitted MDT final answers. Student requests share these leases.
+ r.post('/api/impulse/mdt-grading-monitor',wrap(async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  required(Date.now()<Date.parse('2027-01-02T00:03:00+02:00') &&
+    hash(req.get('X-Grading-Monitor')||'')==='105e8751ca5f08a06a3021f190be1ca2a5b529676a67199c1b449dd3bbc28b93');
+  const lease=randomUUID();
+  const rows=(await pool.query(`WITH eligible AS (
+    SELECT ans.attempt_id, ans.question_id, a.quiz_id, q.definition
+    FROM impulse.answers ans JOIN impulse.attempts a ON a.id=ans.attempt_id
+    JOIN impulse.quizzes exam ON exam.id=a.quiz_id JOIN impulse.questions q ON q.id=ans.question_id
+    WHERE exam.slug=$1 AND a.completed AND a.updated_at < '2027-01-02 00:00:00+02'::timestamptz
+      AND q.definition->>'type'='short_answer' AND ans.result IS NULL
+      AND jsonb_typeof(ans.answer)='string' AND btrim(ans.answer#>>'{}')<>''
+      AND (ans.lease IS NULL OR ans.lease_until<now())
+    ORDER BY a.updated_at,q.position LIMIT 6 FOR UPDATE OF ans SKIP LOCKED)
+    UPDATE impulse.answers ans SET lease=$2,lease_until=now()+interval '90 seconds',status='grading'
+    FROM eligible e WHERE ans.attempt_id=e.attempt_id AND ans.question_id=e.question_id
+    RETURNING ans.attempt_id,ans.question_id,ans.answer,e.quiz_id,e.definition`,[mdtFinalSlug,lease])).rows;
+  if(!rows.length)return res.json({graded:0});
+  try {
+    const items=rows.map((row,index)=>({index,answer:row.answer,question:{question_text:row.definition.text,
+      model_answer:row.definition.model_answer,rubric:row.definition.rubric,tags:[],status:'published' as const}}));
+    const {grade}=await gradePrivateCourseBatch(items,rows[0].quiz_id);
+    let graded=0;
+    for(const item of grade){
+      const row=rows[item.index];
+      const saved=await pool.query("UPDATE impulse.answers SET result=$4,status='graded',lease=NULL,lease_until=NULL WHERE attempt_id=$1 AND question_id=$2 AND lease=$3 AND result IS NULL AND answer=$5",
+        [row.attempt_id,row.question_id,lease,JSON.stringify(item.grade),JSON.stringify(row.answer)]);
+      graded+=saved.rowCount||0;
+    }
+    res.json({graded});
+  } finally {
+    await pool.query("UPDATE impulse.answers SET status='saved',lease=NULL,lease_until=NULL WHERE lease=$1 AND result IS NULL",[lease]);
+  }
+ }));
  r.get('/api/impulse/publisher/quizzes',wrap(async(_req,res)=>res.json({quizzes:(await pool.query('SELECT id,slug,title,published_version IS NOT NULL AS published,jsonb_array_length(draft) AS question_count,updated_at FROM impulse.quizzes ORDER BY updated_at DESC LIMIT 200')).rows})));
  r.get('/api/impulse/publisher/quizzes/:id',wrap(async(req,res)=>{
   const q=(await pool.query('SELECT id,slug,title,draft,published_version IS NOT NULL AS published FROM impulse.quizzes WHERE id=$1',[req.params.id])).rows[0];required(q);
