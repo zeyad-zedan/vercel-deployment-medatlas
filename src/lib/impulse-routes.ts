@@ -16,6 +16,9 @@ const cookie=(req:Request,name:string)=>{const value=(req.headers.cookie||'').sp
 const sign=(value:any)=>{const data=Buffer.from(JSON.stringify({...value,exp:Date.now()+180*86400000})).toString('base64url');return data+'.'+createHmac('sha256',process.env.AUTH_SESSION_SECRET!).update('impulse-v1:'+data).digest('base64url');};
 function read(value:string){try{const [data,sig]=value.split('.');const expected=createHmac('sha256',process.env.AUTH_SESSION_SECRET!).update('impulse-v1:'+data).digest('base64url');if(!sig||sig.length!==expected.length||!timingSafeEqual(Buffer.from(sig),Buffer.from(expected)))return null;const v=JSON.parse(Buffer.from(data,'base64url').toString());return v.exp>Date.now()?v:null;}catch{return null;}}
 function setCookie(req:Request,res:Response,name:string,value:string,maxAge=180*86400000){res.cookie(name,value,{httpOnly:true,sameSite:'strict',secure:req.secure||process.env.NODE_ENV==='production'||process.env.VERCEL==='1',path:'/api/impulse',maxAge});}
+const mdtShareDigest = 'b41de328a4f4132d2e0f08a3c12e58b0028c4c338045d7faf8ae5811fc1c9108';
+const isMdtShare = (slug: string) => hash(slug) === mdtShareDigest;
+const storedSlug = (slug: string) => isMdtShare(slug) ? mdtFinalSlug : slug;
 function publisher(req:Request){const secret=process.env.IMPULSE_PUBLISHER_PASSWORD_HASH;const value=read(cookie(req,'impulse_publisher'));return !!secret&&value?.role==='publisher'&&value.stamp===hash(secret)&&value.loginAt>Date.now()-86400000;}
 function required(value:any,message='Not found.',status=404):asserts value{if(!value)throw Object.assign(Error(message),{status});}
 const wrap=(fn:(req:Request,res:Response)=>Promise<any>)=>(req:Request,res:Response)=>{fn(req,res).catch((e:any)=>{if(!e.status&&!e.safe)console.warn('[IMPULSE_REQUEST_FAILED]',{name:e.name,code:typeof e.code==='string'?e.code:undefined});if(!res.headersSent)res.status(e.status||(e.safe?400:503)).json({error:e.status||e.safe?e.message:'The request could not be completed. Your saved work is safe.'});});};
@@ -71,7 +74,7 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
  }));
  r.use('/api/impulse/quiz/:slug',(req,res,next)=>{
   if(req.params.slug===mdtFinalSlug && Date.now()<mdtFinalOpensAt) return res.status(404).json({error:'The exam opens at 8:55 PM Cairo time.'});
-  if(req.params.slug!==guestCourseSlug||/^Bearer\s+\S/i.test(req.get('authorization')||''))return authenticate(req,res,next);
+  if((req.params.slug!==guestCourseSlug && !isMdtShare(req.params.slug))||/^Bearer\s+\S/i.test(req.get('authorization')||''))return authenticate(req,res,next);
   const guest=read(cookie(req,'impulse_'+req.params.slug));
   const uid=guest?.role==='student'&&typeof guest.uid==='string'&&/^guest:[0-9a-f-]{36}$/.test(guest.uid)?guest.uid:'guest-unauthed:'+normalizeClientIp(req);
   (req as AuthRequest).user={uid,email:'',name:guest?.name};
@@ -81,13 +84,13 @@ export function impulseRouter(store?:SharedRateLimitStore|null,grader=gradePriva
  async function access(req:Request,allowOldStamp=false){
   const uid=(req as AuthRequest).user!.uid;
   const value=read(cookie(req,'impulse_'+req.params.slug));required(value?.role==='student'&&value.uid===uid,'Enter the quiz password to continue.',401);
-  const row=(await pool.query('SELECT a.id,a.quiz_id,a.version_id,a.current_position,a.completed,q.grade_on_submit,q.title,q.slug,q.password_hash,q.published_version FROM impulse.attempts a JOIN impulse.quizzes q ON q.id=a.quiz_id WHERE a.id=$1 AND a.student_uid=$2 AND q.slug=$3',[value.attempt,uid,req.params.slug])).rows[0];
+  const row=(await pool.query('SELECT a.id,a.quiz_id,a.version_id,a.current_position,a.completed,q.grade_on_submit,q.title,q.slug,q.password_hash,q.published_version FROM impulse.attempts a JOIN impulse.quizzes q ON q.id=a.quiz_id WHERE a.id=$1 AND a.student_uid=$2 AND q.slug=$3',[value.attempt,uid,storedSlug(req.params.slug)])).rows[0];
   required(row&&row.published_version,'Enter the quiz password to continue.',401);required(allowOldStamp||value.stamp===hash(row.password_hash),'The quiz password has changed. Enter the current password to resume.',401);
   if(req.method==='GET'&&req.path.endsWith('/session')&&row.version_id!==row.published_version){const updated=await refreshCourseAttempt(row.id,uid);return {...row,version_id:updated.version_id,current_position:updated.current_position,completed:updated.completed};}return row;
  }
  r.post('/api/impulse/quiz/:slug/unlock',limit('unlock',120),wrap(async(req,res)=>{
-  const quiz=(await pool.query('SELECT id,password_hash,published_version FROM impulse.quizzes WHERE slug=$1',[req.params.slug])).rows[0];required(quiz?.published_version,'Quiz not available.',404);
-  const validPassword=req.params.slug===mdtFinalSlug || typeof req.body.password==='string'&&req.body.password.length<=128&&await verifyPasswordAsync(req.body.password,quiz.password_hash);
+  const quiz=(await pool.query('SELECT id,password_hash,published_version FROM impulse.quizzes WHERE slug=$1',[storedSlug(req.params.slug)])).rows[0];required(quiz?.published_version,'Quiz not available.',404);
+  const validPassword=storedSlug(req.params.slug)===mdtFinalSlug || typeof req.body.password==='string'&&req.body.password.length<=128&&await verifyPasswordAsync(req.body.password,quiz.password_hash);
   if(!validPassword){
    if(!(await consumeUnlockFailure(req,res)))return;
    required(false,'Incorrect quiz password.',401);
