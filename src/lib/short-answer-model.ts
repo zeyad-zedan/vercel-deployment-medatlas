@@ -1,5 +1,5 @@
 import {validImageFileName,type QuestionImage} from './question-images.ts';
-export type MarkingPoint={id:string;description:string;marks:number};
+export type MarkingPoint={id:string;description:string;marks:number;anyFourItems?:string[]};
 export type ShortAnswerDefinition={question_text:string;model_answer:string;rubric:MarkingPoint[];tags:string[];status:'draft'|'published';images?:QuestionImage[]};
 export type ShortAnswerGrade={score:number;maxScore:number;feedback:string;points:Array<MarkingPoint&{awarded:number;feedback:string}>};
 export function parseShortAnswerBatch(source:string):Array<ShortAnswerDefinition&{imageFiles?:Array<{file:string;alt:string}>}> {
@@ -38,4 +38,25 @@ export function validateShortAnswerGrade(value:any,rubric:MarkingPoint[]):ShortA
   });
   return {points,feedback:value.feedback,score:points.reduce((sum:number,p:any)=>sum+p.awarded,0),maxScore:rubric.reduce((sum,p)=>sum+p.marks,0)};
 }
+// Assess each eligible item independently, then cap the student's final mark.
+export function assessmentRubric(rubric:MarkingPoint[]):MarkingPoint[] {
+  const items = rubric.length === 1 && rubric[0].marks === 2 ? rubric[0].anyFourItems : undefined;
+  if (!items?.length) return rubric;
+  return items.map((description,index) => ({
+    id: 'item-' + (index+1), marks: 1,
+    description: 'Award 1 if this distinct model-answer point is correct, including equivalent wording. Count repeated wording only once. ' + description,
+  }));
+}
+
+export function scoreAssessment(value:unknown,rubric:MarkingPoint[]):ShortAnswerGrade {
+  const criteria = assessmentRubric(rubric);
+  const grade = validateShortAnswerGrade(value,criteria);
+  if (criteria === rubric) return grade;
+  const score = Math.min(4,grade.score) * 0.5;
+  return {score,maxScore:2,feedback:grade.feedback,points:[{
+    id:rubric[0].id,description:rubric[0].description,marks:2,awarded:score,
+    feedback:grade.score + ' distinct correct point(s). Credit is capped at four.',
+  }]};
+}
+
 export const shortAnswerTemplate=JSON.stringify({questions:[{question_type:'short_answer',question_text:'Name three functions of bone.',model_answer:'Support, protection, and movement.',rubric:[{description:'Support of the body',marks:1},{description:'Protection of organs',marks:1},{description:'Movement through leverage and muscle attachment',marks:1}],tags:['Anatomy'],status:'draft'}]},null,2);

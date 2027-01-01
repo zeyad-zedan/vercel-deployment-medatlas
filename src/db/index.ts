@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { resolve } from 'node:path';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
@@ -7,10 +8,21 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
+const connectionUrl = (env: NodeJS.ProcessEnv) => {
+  if (env.DATABASE_URL?.trim()) return env.DATABASE_URL.trim();
+  if (!env.POSTGRES_URL?.trim()) return undefined;
+  const url = new URL(env.POSTGRES_URL);
+  if (url.hostname.endsWith('.pooler.supabase.com') || url.hostname.endsWith('.supabase.co')) {
+    url.searchParams.set('sslmode', 'verify-full');
+    url.searchParams.set('sslrootcert', resolve('assets/supabase-prod-ca.crt'));
+  }
+  return url.toString();
+};
+
 export const isDatabaseConfigured = (
   env: NodeJS.ProcessEnv = process.env
 ): boolean => {
-  if (typeof env.DATABASE_URL === 'string' && env.DATABASE_URL.trim().length > 0) {
+  if (connectionUrl(env)) {
     return true;
   }
   return Boolean(
@@ -23,17 +35,17 @@ export const isDatabaseConfigured = (
 
 export const createPool = () => {
   if (!global._postgresPool) {
-    const isCloudDb =
-      Boolean(process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost') && !process.env.DATABASE_URL.includes('127.0.0.1'));
+    const url = connectionUrl(process.env);
+    const isCloudDb = url && !url.includes('localhost') && !url.includes('127.0.0.1');
 
     const parsedPoolMax = Number(process.env.PG_POOL_MAX);
     const maxConnections = Number.isFinite(parsedPoolMax) && parsedPoolMax > 0
       ? Math.max(3, Math.min(20, Math.floor(parsedPoolMax)))
       : 6;
 
-    const poolConfig = process.env.DATABASE_URL
+    const poolConfig = url
       ? {
-          connectionString: process.env.DATABASE_URL,
+          connectionString: url,
           max: maxConnections,
           idleTimeoutMillis: 10000,
           connectionTimeoutMillis: 10000,

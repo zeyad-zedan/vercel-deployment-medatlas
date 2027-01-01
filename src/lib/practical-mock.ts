@@ -1,3 +1,5 @@
+export const mockExamsPaused = true;
+
 import type { QuestionImage } from './question-images.ts';
 import type { ShortAnswerGrade } from './short-answer-model.ts';
 

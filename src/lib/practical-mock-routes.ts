@@ -3,9 +3,17 @@ import type { AuthRequest } from '../middleware/auth.ts';
 import { gradePracticalMock, listPracticalMocks, PracticalMockError, publishPracticalMock,
   readPracticalMock, savePracticalMockAnswer, skipPracticalMock, startPracticalMock } from '../db/practical-mock.ts';
 
+import { mockExamsPaused } from './practical-mock.ts';
+
 export function practicalMockRouter(requireAdmin: RequestHandler) {
   const router = Router();
   router.use((_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next(); });
+
+  if (mockExamsPaused) {
+    router.get('/', (_req, res) => { res.json([]); });
+    router.use((_req, res) => { res.status(404).json({ error: 'No mock exams are available.' }); });
+    return router;
+  }
 
   const handle = (action: (req: AuthRequest, res: Response) => Promise<unknown>): RequestHandler => async (req, res) => {
     try { await action(req, res); }

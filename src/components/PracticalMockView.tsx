@@ -1,3 +1,6 @@
+import { mdtFinalSlug, mdtFinalOpensAt } from '../lib/course-quiz-route.ts';
+import { courseRequest } from '../lib/course-session.ts';
+import { mockExamsPaused } from '../lib/practical-mock.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, Clock3 } from 'lucide-react';
 import { api } from '../lib/api.ts';
@@ -285,6 +288,41 @@ function PracticalMockRunner({ initial, onExit }: { initial: PracticalMockAttemp
 }
 
 export function PracticalMockView({ isAdmin }: { isAdmin: boolean }) {
+  if (mockExamsPaused) return <MdtFinalListing />;
+  return <PublishedMockExams isAdmin={isAdmin} />;
+}
+
+function MdtFinalListing() {
+  const [open, setOpen] = useState(Date.now() >= mdtFinalOpensAt);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (open) return;
+    const timer = window.setTimeout(() => setOpen(true), Math.max(0, mdtFinalOpensAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [open]);
+  async function enter() {
+    setStarting(true);
+    try {
+      await courseRequest(mdtFinalSlug, '/unlock', {});
+      window.location.assign('/impulse/quiz/' + mdtFinalSlug);
+    } catch (err) {
+      setError((err as Error).message);
+      setStarting(false);
+    }
+  }
+  return <section className="max-w-4xl space-y-6">
+    <h1 className="text-2xl font-bold">Mock Exams</h1>
+    {open ? <article className="ma-session-card gap-3">
+      <h2 className="text-lg font-bold">MDT-I Final Exam Model — Microbiology &amp; Parasitology</h2>
+      <p>12 essays · 48 MCQs · 60 marks</p>
+      <button className={primary} disabled={starting} onClick={enter}>{starting ? 'Opening…' : 'Open exam'}</button>
+      {error && <p role="alert">{error}</p>}
+    </article> : <p className="ma-dashboard-panel text-sm text-slate-600">No mock exams are available.</p>}
+  </section>;
+}
+
+function PublishedMockExams({ isAdmin }: { isAdmin: boolean }) {
   const exam = new URLSearchParams(window.location.search).get('exam') || undefined;
   const [cards, setCards] = useState<PracticalMockCard[] | null>(null);
   const [attempt, setAttempt] = useState<PracticalMockAttempt | null>(null);
@@ -312,14 +350,14 @@ export function PracticalMockView({ isAdmin }: { isAdmin: boolean }) {
   if (authoring) return <div className="max-w-3xl"><PracticalMockAuthor onCancel={() => setAuthoring(false)} onPublished={() => { setAuthoring(false); void load(); }} /></div>;
   return <div className="max-w-4xl space-y-6">
     <header className="flex flex-wrap items-start justify-between gap-4">
-      <div><h1 className="text-2xl font-bold">Practical Mock Exams</h1>
+      <div><h1 className="text-2xl font-bold">Mock Exams</h1>
         <p className="mt-2 text-sm text-slate-600">Answer each slide before its timer ends. Slides advance automatically.</p></div>
       {isAdmin && <button type="button" className={primary} onClick={() => setAuthoring(true)}>Create exam</button>}
     </header>
     {error && <div className="ma-dashboard-panel space-y-2" role="alert"><p className="text-sm text-red-700">{error}</p>
       <button type="button" className={secondary} onClick={() => { void load(); }}>Try again</button></div>}
     {!cards && !error && <p role="status">Loading exams…</p>}
-    {cards?.length === 0 && <div className="ma-dashboard-panel text-sm text-slate-600">{exam ? 'This exam is unavailable.' : 'No practical mock exams have been published yet.'}</div>}
+    {cards?.length === 0 && <div className="ma-dashboard-panel text-sm text-slate-600">{exam ? 'This exam is unavailable.' : 'No mock exams have been published yet.'}</div>}
     <div className="grid gap-4 sm:grid-cols-2">
       {cards?.map(card => <article key={card.id} className="ma-session-card gap-3">
         <ClipboardCheck size={22} className="text-[var(--ma-brand)]" aria-hidden="true" />

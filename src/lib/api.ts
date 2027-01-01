@@ -1,6 +1,6 @@
 import type { ImportImageFile, QuestionImage } from './question-images.ts';
 import type { PracticalMockAttempt, PracticalMockCard, PracticalStationUpload } from './practical-mock.ts';
-import type { DailyGoal, DailyGoalTarget, TournamentBoard } from './study-rewards.ts';
+import type { DailyGoal, DailyGoalTarget, Tournament, TournamentBoard } from './study-rewards.ts';
 import { clearResetSessionStorage } from './session-progress.ts';
 import {
   signInWithPopup,
@@ -839,6 +839,13 @@ export const api = {
   }),
   createTournament: (event: { title: string; startsAt: string; endsAt: string }) => apiRequest<{ id: number }>('/api/admin/tournaments', {
     method: 'POST', body: JSON.stringify(event),
+  }),
+
+  updateTournament: (id: number, event: { title: string; startsAt: string; endsAt: string }) => apiRequest<Tournament>(`/api/admin/tournaments/${id}`, {
+    method: 'PATCH', body: JSON.stringify(event),
+  }),
+  cancelTournament: (id: number) => apiRequest<Tournament>(`/api/admin/tournaments/${id}/cancel`, {
+    method: 'POST',
   }),
 
   getBookmarks: (savedOnly = false, review?: ReviewQuery) => {

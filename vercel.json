@@ -4,7 +4,7 @@
   "functions": {
     "api/index.ts": {
       "maxDuration": 90,
-      "includeFiles": "{node_modules/pdfjs-dist/**,node_modules/@napi-rs/canvas*/**,assets/protected-question-images/**}"
+      "includeFiles": "{node_modules/pdfjs-dist/**,node_modules/@napi-rs/canvas*/**,assets/protected-question-images/**,assets/supabase-prod-ca.crt}"
     }
   },
   "headers": [
